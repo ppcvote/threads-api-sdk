@@ -1,0 +1,29 @@
+{
+  "name": "@mindthread/threads-api",
+  "version": "1.0.0",
+  "description": "Unofficial Threads API SDK for Node.js — Publish, reply, delete, insights, search, and more.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": [
+    "threads", "threads-api", "meta", "social-media", "sdk",
+    "publish", "automation", "instagram-threads"
+  ],
+  "author": "MindThread <contact@mindthread.tw> (https://mindthread.tw)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ultracreation-co/threads-api-sdk"
+  },
+  "homepage": "https://github.com/ultracreation-co/threads-api-sdk#readme",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.0.0"
+  }
+}
