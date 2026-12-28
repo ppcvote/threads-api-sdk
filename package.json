@@ -7,7 +7,8 @@
   "files": ["dist"],
   "scripts": {
     "build": "tsc",
-    "prepublishOnly": "npm run build"
+    "prepack": "npm run build",
+    "test": "npm run build && node test/publish.test.cjs"
   },
   "keywords": [
     "threads", "threads-api", "meta", "social-media", "sdk",
