@@ -18,8 +18,12 @@ npm install @mindthread/threads-api
 
 ### Quick Start
 
-```typescript
-import { ThreadsClient, ThreadsAuth } from '@mindthread/threads-api'
+On Node.js 18+, save this as `quickstart.mjs` and run `node quickstart.mjs` after replacing the user ID, access token and image URL. The image must be publicly accessible. Use a token with the permissions listed below for each operation.
+
+This example publishes real posts and a reply, then deletes the text post. The image post stays published.
+
+```javascript
+import { ThreadsClient } from '@mindthread/threads-api'
 
 const client = new ThreadsClient({
   userId: 'your-threads-user-id',
@@ -132,8 +136,12 @@ npm install @mindthread/threads-api
 
 ### 快速開始
 
-```typescript
-import { ThreadsClient, ThreadsAuth } from '@mindthread/threads-api'
+請使用 Node.js 18 以上版本，將以下程式存成 `quickstart.mjs`。填入你的 Threads 使用者 ID、存取權杖和可公開存取的圖片網址，確認權杖具備下表各操作所需的權限，再執行 `node quickstart.mjs`。
+
+這個範例會實際發文和回覆，最後只會刪除文字貼文，圖片貼文會保留。
+
+```javascript
+import { ThreadsClient } from '@mindthread/threads-api'
 
 const client = new ThreadsClient({
   userId: '你的 Threads 用戶 ID',
