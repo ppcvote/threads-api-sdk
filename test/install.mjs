@@ -77,15 +77,30 @@ try {
     const config: ThreadsClientConfig = { userId: 'offline', accessToken: 'placeholder' }
     new ThreadsClient(config)
   `)
+  // Type-check every README example, so the docs cannot drift from the code.
+  const blocks = [...readFileSync(join(root, 'README.md'), 'utf8').matchAll(/```(?:javascript|typescript)\r?\n([\s\S]*?)```/g)]
+  assert.ok(blocks.length >= 8, 'README examples not found')
+  const readme = blocks.map(([, code], i) => {
+    const complete = /new ThreadsClient\(/.test(code)
+    const name = `readme-${i}.mts`
+    writeFileSync(join(consumer, name), complete ? code : `
+      import type { ThreadsClient } from '@mindthread/threads-api'
+      declare const client: ThreadsClient
+      declare const code: string, APP_ID: string, APP_SECRET: string, REDIRECT_URI: string
+      ${code}
+    `)
+    return name
+  })
+
   writeFileSync(join(consumer, 'tsconfig.json'), JSON.stringify({
-    compilerOptions: { strict: true, module: 'NodeNext', target: 'ES2020', types: [], noEmit: true },
-    files: ['example.mts'],
+    compilerOptions: { strict: true, module: 'NodeNext', target: 'ES2022', lib: ['ES2022', 'DOM'], types: [], noEmit: true },
+    files: ['example.mts', ...readme],
   }))
   const files = run(consumer, join(root, 'node_modules/typescript/bin/tsc'), '--listFiles')
   assert.ok(files.split(/\r?\n/).includes(
     join(consumer, 'node_modules/@mindthread/threads-api/dist/index.d.ts').replaceAll('\\', '/')
   ))
-  console.log('Verified tarball contents, offline installation, ESM, CommonJS and TypeScript.')
+  console.log('Verified tarball contents, offline installation, ESM, CommonJS, TypeScript and README examples.')
 } finally {
   rmSync(temp, { recursive: true, force: true })
 }
