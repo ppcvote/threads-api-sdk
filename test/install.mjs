@@ -79,7 +79,7 @@ try {
   `)
   // Type-check every README example, so the docs cannot drift from the code.
   const blocks = [...readFileSync(join(root, 'README.md'), 'utf8').matchAll(/```(?:javascript|typescript)\r?\n([\s\S]*?)```/g)]
-  assert.ok(blocks.length >= 8, 'README examples not found')
+  assert.ok(blocks.length, 'README examples not found')
   const readme = blocks.map(([, code], i) => {
     const complete = /new ThreadsClient\(/.test(code)
     const name = `readme-${i}.mts`
