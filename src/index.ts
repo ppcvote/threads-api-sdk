@@ -8,9 +8,9 @@
  * - Publish text & image posts
  * - Reply to posts/comments
  * - Delete posts
- * - Get post insights (likes, replies, reposts, views)
+ * - Get post insights (views, likes, replies, reposts, quotes, shares)
  * - Token management (exchange & refresh)
- * - User profile lookup
+ * - Public profile and post lookup
  * - Keyword search
  * - Location tagging
  * - Mention tracking
@@ -36,7 +36,10 @@
 
 const THREADS_API = 'https://graph.threads.net/v1.0'
 const DEFAULT_TIMEOUT = 30_000
-const PUBLISH_DELAY = 3000 // Required by Threads API between draft and publish
+// Waits before each container status check. Meta suggests about 30 seconds, then
+// one check per minute for at most 5 minutes. The early first check is there
+// because text containers are usually ready within a few seconds.
+const STATUS_CHECK_DELAYS = [3_000, 27_000, 60_000, 60_000, 60_000, 60_000]
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -66,14 +69,19 @@ export interface UserProfile {
   threads_profile_picture_url: string
 }
 
+/** The API does not return a user ID here. Counts other than followers cover the past 7 days. */
 export interface PublicProfile {
-  id: string
   username: string
   name: string
-  threads_profile_picture_url: string
-  threads_biography: string
-  follower_count?: number
-  is_verified?: boolean
+  profile_picture_url: string
+  biography: string
+  is_verified: boolean
+  follower_count: number
+  likes_count: number
+  quotes_count: number
+  replies_count: number
+  reposts_count: number
+  views_count: number
 }
 
 export interface PostInsights {
@@ -82,6 +90,7 @@ export interface PostInsights {
   reposts: number
   quotes: number
   views: number
+  shares: number
 }
 
 export interface PublicPost {
@@ -91,8 +100,6 @@ export interface PublicPost {
   media_type: string
   media_url?: string
   permalink: string
-  like_count?: number
-  reply_count?: number
 }
 
 export interface SearchResult {
@@ -125,6 +132,14 @@ export interface SearchOptions {
   limit?: number
 }
 
+/** Thrown when Threads answers with an error. Code 190 means the access token is invalid. */
+export class ThreadsApiError extends Error {
+  constructor(message: string, readonly status: number, readonly code?: number) {
+    super(message)
+    this.name = 'ThreadsApiError'
+  }
+}
+
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function sleep(ms: number): Promise<void> {
@@ -147,14 +162,50 @@ async function fetchWithTimeout(
 
 async function handleError(res: Response, context: string): Promise<never> {
   const err = await res.json().catch(() => ({}))
-  const message = (err as any)?.error?.message || res.statusText
-  throw new Error(`[Threads API] ${context} failed (${res.status}): ${message}`)
+  // The OAuth code exchange can report failures as a flat { error_message }.
+  const message = (err as any)?.error?.message || (err as any)?.error_message || res.statusText
+  throw new ThreadsApiError(
+    `[Threads API] ${context} failed (${res.status}): ${message}`,
+    res.status,
+    (err as any)?.error?.code
+  )
+}
+
+/** Wait until a media container is FINISHED. Throws if it failed, expired or never got ready. */
+async function waitForContainer(
+  creationId: string,
+  accessToken: string,
+  timeout: number,
+  context: string
+): Promise<void> {
+  const params = new URLSearchParams({ fields: 'status,error_message', access_token: accessToken })
+  let last = 'unknown'
+  for (const delay of STATUS_CHECK_DELAYS) {
+    await sleep(delay)
+    let data: { status?: string; error_message?: string }
+    try {
+      const res = await fetchWithTimeout(`${THREADS_API}/${creationId}?${params}`, undefined, timeout)
+      if (!res.ok) await handleError(res, `${context} status`)
+      data = await res.json()
+    } catch (error) {
+      if (error instanceof ThreadsApiError && error.code === 190) throw error
+      // Any other failed check should not abandon a container that may still be fine.
+      last = (error as Error).message
+      continue
+    }
+    last = data.status ?? 'unknown'
+    if (last === 'FINISHED' || last === 'PUBLISHED') return
+    if (last === 'ERROR' || last === 'EXPIRED') {
+      throw new Error(`[Threads API] ${context} container ${last}: ${data.error_message ?? 'no reason given'}`)
+    }
+  }
+  throw new Error(`[Threads API] ${context} container ${creationId} was not ready in time (last status: ${last})`)
 }
 
 /**
- * Two-step publish flow:
- * 1. Create media container (draft)
- * 2. Wait 3 seconds (required by Threads API)
+ * Publish flow:
+ * 1. Create a media container (draft)
+ * 2. Wait until Threads reports it as FINISHED
  * 3. Publish the container
  */
 async function twoStepPublish(
@@ -180,8 +231,8 @@ async function twoStepPublish(
   const { id: creationId } = await createRes.json()
   if (!creationId) throw new Error(`[Threads API] ${context} returned no creation_id`)
 
-  // Step 2: Wait (required by Threads API)
-  await sleep(PUBLISH_DELAY)
+  // Step 2: Wait until it is ready
+  await waitForContainer(creationId, accessToken, timeout, context)
 
   // Step 3: Publish
   const publishRes = await fetchWithTimeout(
@@ -268,22 +319,24 @@ export class ThreadsClient {
     return { success: data.success === true }
   }
 
-  /** Get insights for a post (likes, replies, reposts, quotes, views) */
+  /** Get insights for one of your own posts (requires threads_manage_insights) */
   async getInsights(postId: string): Promise<PostInsights> {
-    const fields = 'likes,replies,reposts,quotes,views'
+    const metric = 'views,likes,replies,reposts,quotes,shares'
     const res = await fetchWithTimeout(
-      `${THREADS_API}/${postId}?fields=${fields}&access_token=${this.accessToken}`,
+      `${THREADS_API}/${postId}/insights?metric=${metric}&access_token=${this.accessToken}`,
       undefined,
       this.timeout
     )
     if (!res.ok) await handleError(res, 'Get insights')
-    const data = await res.json()
+    const { data = [] }: { data?: { name: string; values?: { value: number }[] }[] } = await res.json()
+    const value = (name: string) => data.find((item) => item.name === name)?.values?.[0]?.value ?? 0
     return {
-      likes: data.likes ?? 0,
-      replies: data.replies ?? 0,
-      reposts: data.reposts ?? 0,
-      quotes: data.quotes ?? 0,
-      views: data.views ?? 0,
+      likes: value('likes'),
+      replies: value('replies'),
+      reposts: value('reposts'),
+      quotes: value('quotes'),
+      views: value('views'),
+      shares: value('shares'),
     }
   }
 
@@ -301,23 +354,18 @@ export class ThreadsClient {
     return res.json()
   }
 
-  /** Look up a user by username (requires threads_profile_discovery) */
-  async lookupUser(username: string): Promise<string | null> {
+  /**
+   * Get a public profile by exact username (requires threads_profile_discovery).
+   * Threads only returns public profiles with at least 100 followers.
+   */
+  async getPublicProfile(username: string): Promise<PublicProfile> {
+    const params = new URLSearchParams({
+      username,
+      fields: 'username,name,profile_picture_url,biography,is_verified,follower_count,likes_count,quotes_count,replies_count,reposts_count,views_count',
+      access_token: this.accessToken,
+    })
     const res = await fetchWithTimeout(
-      `${THREADS_API}/profile_lookup?username=${encodeURIComponent(username)}&access_token=${this.accessToken}`,
-      undefined,
-      this.timeout
-    )
-    if (!res.ok) return null
-    const data = await res.json()
-    return data.id || null
-  }
-
-  /** Get a public profile by user ID (requires threads_profile_discovery) */
-  async getPublicProfile(userId: string): Promise<PublicProfile> {
-    const fields = 'id,username,name,threads_profile_picture_url,threads_biography,follower_count,is_verified'
-    const res = await fetchWithTimeout(
-      `${THREADS_API}/${userId}?fields=${fields}&access_token=${this.accessToken}`,
+      `${THREADS_API}/profile_lookup?${params}`,
       undefined,
       this.timeout
     )
@@ -325,11 +373,16 @@ export class ThreadsClient {
     return res.json()
   }
 
-  /** Get recent posts of a user (requires threads_profile_discovery) */
-  async getUserPosts(userId: string, limit = 25): Promise<PublicPost[]> {
-    const fields = 'id,text,timestamp,media_type,media_url,permalink,like_count,reply_count'
+  /** Get recent posts of a public profile by exact username (requires threads_profile_discovery) */
+  async getUserPosts(username: string, limit = 25): Promise<PublicPost[]> {
+    const params = new URLSearchParams({
+      username,
+      fields: 'id,text,timestamp,media_type,media_url,permalink',
+      limit: String(limit),
+      access_token: this.accessToken,
+    })
     const res = await fetchWithTimeout(
-      `${THREADS_API}/${userId}/threads?fields=${fields}&limit=${limit}&access_token=${this.accessToken}`,
+      `${THREADS_API}/profile_posts?${params}`,
       undefined,
       this.timeout
     )
@@ -363,14 +416,13 @@ export class ThreadsClient {
   }
 
   /** Search for locations to tag (requires threads_location_tagging) */
-  async searchLocations(query: string, limit = 10): Promise<Location[]> {
+  async searchLocations(query: string): Promise<Location[]> {
     const params = new URLSearchParams({
       q: query,
-      limit: String(limit),
       access_token: this.accessToken,
     })
     const res = await fetchWithTimeout(
-      `${THREADS_API}/search_location?${params}`,
+      `${THREADS_API}/location_search?${params}`,
       undefined,
       this.timeout
     )
@@ -453,7 +505,7 @@ export class ThreadsAuth {
     return res.json()
   }
 
-  /** Refresh a long-lived token (must be called before 60-day expiry) */
+  /** Refresh a long-lived token (at least 24 hours old, before its 60-day expiry) */
   static async refreshToken(currentToken: string): Promise<TokenResult> {
     const params = new URLSearchParams({
       grant_type: 'th_refresh_token',
