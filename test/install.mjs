@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const temp = mkdtempSync(join(root, '.install-'))
+// npm skips prepack for git dependencies, so installing from GitHub needs prepare.
+assert.equal(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts.prepare, 'npm run build')
 const project = join(temp, 'project')
 const consumer = join(temp, 'consumer')
 

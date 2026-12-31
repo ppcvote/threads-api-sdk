@@ -132,6 +132,14 @@ export interface SearchOptions {
   limit?: number
 }
 
+/** Thrown when Threads answers with an error. Code 190 means the access token is invalid. */
+export class ThreadsApiError extends Error {
+  constructor(message: string, readonly status: number, readonly code?: number) {
+    super(message)
+    this.name = 'ThreadsApiError'
+  }
+}
+
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function sleep(ms: number): Promise<void> {
@@ -156,7 +164,11 @@ async function handleError(res: Response, context: string): Promise<never> {
   const err = await res.json().catch(() => ({}))
   // The OAuth code exchange can report failures as a flat { error_message }.
   const message = (err as any)?.error?.message || (err as any)?.error_message || res.statusText
-  throw new Error(`[Threads API] ${context} failed (${res.status}): ${message}`)
+  throw new ThreadsApiError(
+    `[Threads API] ${context} failed (${res.status}): ${message}`,
+    res.status,
+    (err as any)?.error?.code
+  )
 }
 
 /** Wait until a media container is FINISHED. Throws if it failed, expired or never got ready. */
@@ -176,7 +188,8 @@ async function waitForContainer(
       if (!res.ok) await handleError(res, `${context} status`)
       data = await res.json()
     } catch (error) {
-      // One failed check should not abandon a container that may still be fine.
+      if (error instanceof ThreadsApiError && error.code === 190) throw error
+      // Any other failed check should not abandon a container that may still be fine.
       last = (error as Error).message
       continue
     }

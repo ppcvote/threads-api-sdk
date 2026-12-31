@@ -1,6 +1,6 @@
 const { test, beforeEach, afterEach } = require('node:test')
 const assert = require('node:assert/strict')
-const { ThreadsClient, ThreadsAuth } = require('..')
+const { ThreadsApiError, ThreadsClient, ThreadsAuth } = require('..')
 
 // Nothing here reaches the network: fetch answers from a queue and records each call.
 const realFetch = globalThis.fetch
@@ -94,6 +94,14 @@ test('publish never posts a container that failed, expired or did not get ready'
   await assert.rejects(client().publish('x'), /draft was not ready in time \(last status: IN_PROGRESS\)/)
   assert.ok(waits.reduce((a, b) => a + b) <= 300_000)
   assert.ok(!calls.some(([, url]) => url.endsWith('threads_publish')))
+})
+
+test('publish stops at once when the token is rejected during a status check', async () => {
+  replies = [json({ id: 'draft' }), json({ error: { message: 'Invalid OAuth 2.0 Access Token', code: 190 } }, 400)]
+  await assert.rejects(client().publish('x'), (error) =>
+    error instanceof ThreadsApiError && error.status === 400 && error.code === 190)
+  assert.deepEqual(waits, [3_000])
+  assert.equal(calls.length, 2)
 })
 
 test('getInsights reads the insights endpoint and fills missing metrics with 0', async () => {

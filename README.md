@@ -20,6 +20,8 @@ The package is not on the npm registry yet, so this installs it from GitHub and 
 
 ### Quick Start
 
+To get a user ID and access token, create a Meta app and follow [Meta's getting started guide](https://developers.facebook.com/docs/threads/get-started/).
+
 On Node.js 18+, save this as `quickstart.mjs` and run `node quickstart.mjs` after replacing the user ID, access token and image URL. The image must be publicly accessible. Use a token with the permissions listed below for each operation.
 
 This example publishes real posts and a reply, then deletes the text post. The image post stays published.
@@ -71,6 +73,8 @@ await client.delete(post.id)
 
 Every call also needs `threads_basic`. To reply to someone else's post, your app also needs `threads_keyword_search` or `threads_manage_mentions`.
 
+Until Meta approves your app for advanced access, you can only post for your app's Threads testers, `search` only covers your own posts, profile lookup only works for official accounts such as @meta, and location search always searches for "Menlo Park".
+
 #### `ThreadsAuth` (Static Methods)
 
 | Method | Description |
@@ -116,7 +120,7 @@ const results = await client.search('typescript', {
 })
 
 // Look up a user
-const profile = await client.getPublicProfile('zuck')
+const profile = await client.getPublicProfile('meta')
 console.log(`@${profile.username}: ${profile.follower_count} followers`)
 
 // Get mentions
@@ -127,6 +131,7 @@ const mentions = await client.getMentions()
 
 - **Publishing takes a few seconds**: Threads prepares each post in a container before it can be published. The SDK checks the container after 3 seconds, then less often for up to 5 minutes, and only publishes once it is ready.
 - **64-bit user IDs**: Threads user IDs exceed `Number.MAX_SAFE_INTEGER`. This SDK extracts them as strings to prevent precision loss.
+- **Errors**: When Threads rejects a call, the SDK throws a `ThreadsApiError` with `status` and `code`. Code 190 means the access token is invalid.
 - **No dependencies**: Uses native `fetch` (Node.js 18+).
 
 ### Before March 22, 2027
@@ -166,6 +171,8 @@ npm install --allow-git=root github:ppcvote/threads-api-sdk
 這個套件還沒上 npm，所以這行會從 GitHub 安裝，並在你的電腦上編譯。你需要 Node.js 18 以上和 git。npm 12 預設不裝 git 來源的套件，要加 `--allow-git=root`；舊版加了也能用。npm 11 和 12 可能會跳出 `prepare` 腳本的警告，這時已經編譯好了，不用另外核准。
 
 ### 快速開始
+
+使用者 ID 和存取權杖要先建立 Meta 應用程式才拿得到，步驟在 [Meta 的入門說明](https://developers.facebook.com/docs/threads/get-started/)。
 
 請使用 Node.js 18 以上版本，將以下程式存成 `quickstart.mjs`。填入你的 Threads 使用者 ID、存取權杖和可公開存取的圖片網址，確認權杖具備下表各操作所需的權限，再執行 `node quickstart.mjs`。
 
@@ -218,6 +225,8 @@ await client.delete(post.id)
 
 每個方法都還需要 `threads_basic`。要回覆別人的貼文，你的應用程式還要有 `threads_keyword_search` 或 `threads_manage_mentions`。
 
+在 Meta 核准你的應用程式取得進階存取權之前，只能替應用程式的 Threads 測試人員發文，`search` 只會找到你自己的貼文，個人檔案查詢只限 @meta 這類官方帳號，地點搜尋一律會搜「Menlo Park」。
+
 #### `ThreadsAuth`（靜態方法）
 
 | 方法 | 說明 |
@@ -253,10 +262,28 @@ for (const text of ['2/3 第二段', '3/3 最後一段']) {
 }
 ```
 
+### 搜尋與探索
+
+```typescript
+// 搜尋公開貼文
+const results = await client.search('typescript', {
+  searchType: 'TOP',
+  limit: 20,
+})
+
+// 查詢公開個人檔案
+const profile = await client.getPublicProfile('meta')
+console.log(`@${profile.username}：${profile.follower_count} 位粉絲`)
+
+// 取得提及你的貼文
+const mentions = await client.getMentions()
+```
+
 ### 注意事項
 
 - **發文需要幾秒**：Threads 會先把貼文放進容器處理，好了才能發布。SDK 會在 3 秒後檢查一次，還沒好就拉長間隔再查，最多等 5 分鐘，確定好了才發布。
 - **64 位元用戶 ID**：Threads 的用戶 ID 超過 `Number.MAX_SAFE_INTEGER`。本 SDK 以字串形式提取，避免精度損失。
+- **錯誤**：Threads 拒絕請求時，SDK 會丟出 `ThreadsApiError`，帶有 `status` 和 `code`。代碼 190 表示存取權杖無效。
 - **零依賴**：使用原生 `fetch`（需 Node.js 18+）。
 
 ### 2027 年 3 月 22 日之前
